@@ -1,0 +1,13 @@
+[
+	{
+		"kind": "new",
+		"rank": 2,
+		"text": {
+			"en": "Improve indicators popup layout. Add source code button.",
+			"de": "...",
+			"es": "...",
+			"ru": "...",
+			"zh": "删除选择器侧栏的 Open Pine Studio（工具栏右上已有同级入口，属冗余）, 且看起来像切换实际是出口(易误解)；在详情面板按钮行 Add to Chart 与星标之间, 顺序 [Add to chart][{}][★], [{}]仅对 Script 类条目enable, on_disabled_hover_text 解释"引擎计算、无 Pine 源码"
+		}
+	}
+]
