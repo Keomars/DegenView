@@ -29862,6 +29862,10 @@ msgctxt "window button"
 msgid "Minimize"
 msgstr ""
 
+#: src/ui/watchlist/sidebar/header.rs
+msgid "Add Source & Favorite"
+msgstr ""
+
 #: src/native_bridge.rs
 msgid "Check for Updates…"
 msgstr ""
