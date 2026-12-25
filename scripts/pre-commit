@@ -1,0 +1,61 @@
+#!/bin/sh
+# Pre-commit hook: enforce rustfmt formatting and run full i18n tests when any
+# staged .rs files exist. CI is the trusted gate; this hook is only fast local feedback.
+set -e
+
+# Only the new/modified/copied .rs files that are actually being committed.
+files=$(git diff --cached --name-only --diff-filter=ACM -- '*.rs')
+if [ -z "$files" ]; then
+  exit 0
+fi
+
+# --- rustfmt: staged files only ---------------------------------------------
+set -- $files
+echo "Running cargo fmt --check on staged files…"
+if ! cargo fmt -- --check "$@"; then
+  echo ""
+  echo "error: staged code is not formatted. Run 'cargo fmt -- $*' and commit again."
+  exit 1
+fi
+
+# --- i18n: run the full i18n test suite when staged .rs files exist ----------
+# (staged-only filtering is not applied here; the whole i18n suite runs so a
+#  message added elsewhere stays covered. CI re-runs this suite as well.)
+echo "Running i18n tests…"
+if ! cargo test -p degenview --lib -- i18n::tests::; then
+  echo ""
+  echo "error: i18n tests failed. Fix them and commit again."
+  exit 1
+fi
+
+# --- clippy: staged files only (existing behaviour) -------------------------
+if ! command -v cargo >/dev/null 2>&1 || ! cargo clippy --version >/dev/null 2>&1; then
+  echo "clippy 不可用，跳过 clippy 检查。"
+  exit 0
+fi
+
+crates=""
+for f in $files; do
+    dir=$(dirname "$f")
+    while [ "$dir" != "." ] && [ "$dir" != "/" ]; do
+        if [ -f "$dir/Cargo.toml" ]; then
+            name=$(grep '^name' "$dir/Cargo.toml" | head -1 | cut -d'"' -f2)
+            [ -n "$name" ] && crates="$crates $name"
+            break
+        fi
+        dir=$(dirname "$dir")
+    done
+done
+
+crates=$(echo "$crates" | tr ' ' '\n' | grep -v '^$' | sort -u | tr '\n' ' ')
+
+[ -z "$crates" ] && exit 0
+
+for c in $crates; do
+    echo "clippy: $c (--all-targets)"
+    if ! cargo clippy -p "$c" --all-targets -- -D warnings; then
+      echo ""
+      echo "error: clippy 检查未通过 ($c)。请修复警告后再提交。"
+      exit 1
+    fi
+done
