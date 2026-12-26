@@ -84,8 +84,8 @@ for b in $all; do
     skipped_no_remote+=("$b")
     continue
   }
-  # 若本地 HEAD 不是 origin/$b 的祖先，说明本地有未推送提交，跳过以免丢数据
-  if ! git merge-base --is-ancestor HEAD "origin/$b" >/dev/null 2>&1; then
+  # 若本地分支 $b 不是 origin/$b 的祖先，说明本地有未推送提交，跳过以免丢数据
+  if ! git merge-base --is-ancestor "refs/heads/$b" "origin/$b" >/dev/null 2>&1; then
     skipped_ahead+=("$b")
     continue
   fi
