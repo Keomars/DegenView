@@ -41,6 +41,7 @@ MERGE_BRANCHES=(
    "origin/feat/indicators-toolbar-menu  # 指标收藏下拉菜单"
    "origin/feat/chart-values-line-stats  # 年化, 最大回撤, 卡玛, 夏普, 波动"
    "origin/feat/pine-plot-dashed-dotted  # 指标脚本pine支持虚线/断点"
+   "origin/feat/high-low-price-lines     # 指标脚本pine支持虚线/断点"
 
   # 下面示例，按需取消注释并添加：
   # "origin/fix/setting-popover-switch             # 设置弹窗开关修复"
