@@ -1,0 +1,105 @@
+#!/bin/sh
+# Pre-commit hook: enforce rustfmt formatting, run i18n tests, and block new
+# clippy lint warnings/errors on staged .rs files. CI is the trusted gate;
+# this hook is only fast local feedback.
+set -e
+
+# Only the new/modified/copied .rs files that are actually being committed.
+files=$(git diff --cached --name-only --diff-filter=ACM -- '*.rs')
+# Catalog/template changes also affect i18n and must be covered by the same gate.
+po_files=$(git diff --cached --name-only --diff-filter=ACM -- 'assets/locales/*.po' 'assets/locales/messages.pot')
+if [ -z "$files" ] && [ -z "$po_files" ]; then
+  exit 0
+fi
+
+# --- rustfmt: staged files only ---------------------------------------------
+set -- $files
+echo "Running cargo fmt --check on staged files…"
+if ! cargo fmt -- --check "$@"; then
+  echo ""
+  echo "error: staged code is not formatted. Run 'cargo fmt -- $*' and commit again."
+  exit 1
+fi
+
+# --- i18n: run the i18n test suite only when a staged file touches translations ----------
+# Catalog/template changes always affect i18n. A staged .rs file only matters if it actually
+# uses i18n macros (tr!, tr_n!, tr_c!, tr_noop!); unrelated .rs changes are irrelevant noise here.
+i18n_rs=""
+if [ -n "$files" ]; then
+  i18n_rs=$(printf '%s\n' $files | xargs grep -lE '\b(tr|tr_n|tr_c|tr_noop)!' 2>/dev/null || true)
+fi
+
+if [ -n "$po_files" ] || [ -n "$i18n_rs" ]; then
+  echo "Running i18n tests…"
+  if ! cargo test -p degenview --lib --quiet -- i18n::tests::; then
+    echo ""
+    echo "error: i18n tests failed. Fix them and commit again. Prefer msgmerge --no-fuzzy-matching, not -U"
+    exit 1
+  fi
+else
+  echo "i18n tests skipped (no staged translation macros or catalog files)."
+fi
+# msgmerge --no-fuzzy-matching 只新增真正新消息、不胡乱填译文，配合 msgcat/msgattrib 工作，更适合团队协作。
+# msgmerge -U 遇到新 msgid 时，若目录中有相似度高的旧 msgid，会把旧译文复制过来并打上 #, fuzzy 标志。
+
+
+# --- clippy: staged files only ----------------------------------------------
+if ! command -v cargo >/dev/null 2>&1 || ! cargo clippy --version >/dev/null 2>&1; then
+  echo "clippy 不可用，跳过 clippy 检查。"
+  exit 0
+fi
+
+# Collect the crates owning each staged .rs file (walk up to nearest Cargo.toml).
+crates=""
+for f in $files; do
+    dir=$(dirname "$f")
+    while [ "$dir" != "/" ]; do
+        if [ -f "$dir/Cargo.toml" ]; then
+            name=$(grep '^name' "$dir/Cargo.toml" | head -1 | cut -d'"' -f2)
+            [ -n "$name" ] && crates="$crates $name"
+            break
+        fi
+        [ "$dir" = "." ] && break
+        dir=$(dirname "$dir")
+    done
+done
+
+crates=$(echo "$crates" | tr ' ' '\n' | grep -v '^$' | sort -u | tr '\n' ' ')
+
+[ -z "$crates" ] && exit 0
+
+fail=0
+for c in $crates; do
+    echo "clippy: $c (--all-targets, --no-deps, staged files only)"
+    output=$(cargo clippy -p "$c" --all-targets --no-deps 2>&1) || true
+
+    # Keep only the diagnostics whose --> path is a staged file: warnings elsewhere are
+    # noise this commit does not touch, and they never failed the hook either.
+    relevant=$(printf '%s\n' "$output" | awk -v wanted="$files" '
+        function flush() {
+            if (collecting && hit) print buf
+            collecting = 0
+            hit = 0
+        }
+        BEGIN { n = split(wanted, w, " "); for (i = 1; i <= n; i++) want[w[i]] = 1 }
+        /^(warning|error)(\[|:)/ { flush(); buf = $0; collecting = 1; hit = 0; next }
+        collecting {
+            if ($0 ~ /^[[:space:]]*-->/) {
+                p = $0
+                sub(/^[[:space:]]*--> /, "", p)
+                sub(/:[0-9]+:[0-9]+$/, "", p)
+                if (p in want) hit = 1
+            }
+            buf = buf "\n" $0
+        }
+        END { flush() }
+    ')
+    if [ -n "$relevant" ]; then
+        printf '%s\n' "$relevant"
+        echo ""
+        echo "error: clippy 检查未通过 ($c)。staged 文件有 clippy 问题，请修复后再提交。"
+        fail=1
+    fi
+done
+
+[ $fail -eq 0 ] && exit 0 || exit 1
